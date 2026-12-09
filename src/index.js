@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Cổng để Google Colab tự động báo link mới mỗi khi khởi động
+    // 1. Cổng nhận link từ Colab
     if (url.pathname === '/api/register') {
       const token = url.searchParams.get('token');
       const colabUrl = url.searchParams.get('url');
@@ -16,7 +16,27 @@ export default {
       }
     }
 
-    // 2. Cổng để người dùng tải file Excel theo ngày
+    // 2. Cổng kiểm tra trạng thái Colab (Đang bật hay tắt)
+    if (url.pathname === '/api/status') {
+      const colabUrl = await env.VSD_KV.get('colab_url');
+      if (!colabUrl) {
+        return new Response(JSON.stringify({ online: false }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      try {
+        const pingRes = await fetch(`${colabUrl}/ping`, { signal: AbortSignal.timeout(3000) });
+        return new Response(JSON.stringify({ online: pingRes.ok }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch {
+        return new Response(JSON.stringify({ online: false }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // 3. Cổng tải file Excel
     if (url.pathname === '/api/vsd') {
       const date = url.searchParams.get('date');
       if (!date) {
@@ -25,7 +45,7 @@ export default {
 
       const colabUrl = await env.VSD_KV.get('colab_url');
       if (!colabUrl) {
-        return new Response(JSON.stringify({ error: 'Server Colab chưa được bật.' }), { status: 503 });
+        return new Response(JSON.stringify({ error: 'Colab chưa được khởi động.' }), { status: 503 });
       }
 
       try {
@@ -44,11 +64,10 @@ export default {
           }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: 'Colab đang tạm ngắt kết nối, hãy bật lại Colab.' }), { status: 502 });
+        return new Response(JSON.stringify({ error: 'Mất kết nối tới Colab.' }), { status: 502 });
       }
     }
 
-    // 3. Trả về giao diện web (public/index.html)
     return env.ASSETS.fetch(request);
   }
 };
