@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <title>Tải Lịch THQ VSD</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
   <style>
     body { font-family: sans-serif; max-width: 500px; margin: 50px auto; padding: 20px; }
-    input, button { padding: 10px; font-size: 16px; margin-top: 10px; width: 100%; box-sizing: border-box; }
-    button { background: #f38020; color: white; border: none; cursor: pointer; font-weight: bold; }
+    label { font-weight: bold; display: block; margin-top: 15px; }
+    input, button { padding: 10px; font-size: 16px; margin-top: 8px; width: 100%; box-sizing: border-box; }
+    button { background: #f38020; color: white; border: none; cursor: pointer; font-weight: bold; margin-top: 15px; }
     button:disabled { background: #ccc; }
     #status { margin-top: 15px; color: #333; line-height: 1.5; }
   </style>
 </head>
 <body>
   <h2>Tải Lịch Thực Hiện Quyền (VSD)</h2>
+
   <label>Nhập ngày (DD/MM/YYYY):</label>
-  <input type="text" id="dateInput" placeholder="VD: 01/12/2025" />
+  <input type="text" id="dateInput" placeholder="VD: 08/12/2026" />
+
   <button id="downloadBtn" onclick="taiDuLieu()">Lấy dữ liệu & Tải Excel</button>
   <div id="status"></div>
 
@@ -28,64 +30,30 @@
       if (!dateStr) return alert("Vui lòng nhập ngày!");
 
       btn.disabled = true;
-      let allRows = [];
-      let headers = [];
-      let firstPageFingerprint = null;
+      status.innerText = "⏳ Đang lấy dữ liệu nhiều trang từ VSD (vui lòng chờ 10-30 giây)...";
 
       try {
-        for (let page = 1; page <= 50; page++) {
-          status.innerText = `⏳ Đang tải trang ${page}...`;
-          const res = await fetch(`/api/vsd?date=${encodeURIComponent(dateStr)}&page=${page}`);
-          const htmlText = await res.text();
-
-          const parser = new DOMParser();
-          const doc = parser.parseFromString(htmlText, 'text/html');
-          const tables = Array.from(doc.querySelectorAll('table'));
-          const targetTable = tables.find(t => t.innerText.includes('Mã CK'));
-
-          if (!targetTable) break;
-
-          const trs = Array.from(targetTable.querySelectorAll('tr'));
-          if (trs.length <= 1) break;
-
-          if (page === 1) {
-            headers = Array.from(trs[0].querySelectorAll('th, td')).map(c => c.innerText.trim());
-          }
-
-          const pageRows = [];
-          for (let i = 1; i < trs.length; i++) {
-            const cells = Array.from(trs[i].querySelectorAll('td')).map(c => c.innerText.trim());
-            if (cells.length > 0) pageRows.push(cells);
-          }
-
-          if (pageRows.length === 0) break;
-
-          const fingerprint = JSON.stringify(pageRows[0]);
-          if (page === 1) {
-            firstPageFingerprint = fingerprint;
-          } else if (fingerprint === firstPageFingerprint) {
-            break;
-          }
-
-          allRows.push(...pageRows);
-        }
-
-        if (allRows.length === 0) {
-          status.innerText = "⚠️ Không tìm thấy dữ liệu cho ngày này (hoặc VSD chặn tải tĩnh).";
+        const res = await fetch(`/api/vsd?date=${encodeURIComponent(dateStr)}`);
+        
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          status.innerText = `⚠️ ${err.detail || err.error || "Không tìm thấy dữ liệu cho ngày này."}`;
           return;
         }
 
-        const worksheetData = [headers, ...allRows];
-        const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.aoa_to_sheet(worksheetData);
-        XLSX.utils.book_append_sheet(wb, ws, "Lich_THQ");
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Lich_THQ_${dateStr.replace(/\//g, '-')}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
 
-        const fileName = `Lich_THQ_${dateStr.replace(/\//g, '-')}.xlsx`;
-        XLSX.writeFile(wb, fileName);
-        status.innerText = `✅ Hoàn tất! Đã tải xuống ${allRows.length} dòng (${fileName}).`;
-
+        status.innerText = `✅ Hoàn tất! File Excel ngày ${dateStr} đã được tải xuống.`;
       } catch (err) {
-        status.innerText = `❌ Có lỗi xảy ra: ${err.message}`;
+        status.innerText = `❌ Lỗi kết nối: ${err.message}`;
       } finally {
         btn.disabled = false;
       }
