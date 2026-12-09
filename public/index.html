@@ -4,24 +4,77 @@
   <meta charset="UTF-8">
   <title>Tải Lịch THQ VSD</title>
   <style>
-    body { font-family: sans-serif; max-width: 500px; margin: 50px auto; padding: 20px; }
+    body { font-family: sans-serif; max-width: 520px; margin: 40px auto; padding: 20px; color: #222; }
+    .status-box { padding: 12px 15px; border-radius: 6px; margin-bottom: 20px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+    .offline { background: #ffeaea; color: #c0392b; border: 1px solid #f5b7b1; }
+    .online { background: #eafaf1; color: #1e8449; border: 1px solid #a9dfbf; }
+    .btn-colab { background: #2c3e50; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn-colab:hover { background: #1a252f; }
     label { font-weight: bold; display: block; margin-top: 15px; }
-    input, button { padding: 10px; font-size: 16px; margin-top: 8px; width: 100%; box-sizing: border-box; }
-    button { background: #f38020; color: white; border: none; cursor: pointer; font-weight: bold; margin-top: 15px; }
-    button:disabled { background: #ccc; }
-    #status { margin-top: 15px; color: #333; line-height: 1.5; }
+    input, button.btn-download { padding: 12px; font-size: 16px; margin-top: 8px; width: 100%; box-sizing: border-box; border-radius: 4px; }
+    input { border: 1px solid #ccc; }
+    button.btn-download { background: #f38020; color: white; border: none; cursor: pointer; font-weight: bold; margin-top: 15px; }
+    button.btn-download:disabled { background: #ccc; cursor: not-allowed; }
+    #status { margin-top: 15px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <h2>Tải Lịch Thực Hiện Quyền (VSD)</h2>
 
+  <!-- Thanh trạng thái Colab & Nút bật cửa sổ Colab -->
+  <div id="serverStatus" class="status-box offline">
+    <span id="statusLabel">🔴 Colab đang tắt</span>
+    <button class="btn-colab" onclick="moColab()">🚀 Khởi động Colab</button>
+  </div>
+
   <label>Nhập ngày (DD/MM/YYYY):</label>
   <input type="text" id="dateInput" placeholder="VD: 08/12/2026" />
 
-  <button id="downloadBtn" onclick="taiDuLieu()">Lấy dữ liệu & Tải Excel</button>
+  <button id="downloadBtn" class="btn-download" onclick="taiDuLieu()" disabled>
+    Chờ Colab sẵn sàng...
+  </button>
   <div id="status"></div>
 
   <script>
+    // DÁN LINK FILE GOOGLE COLAB CỦA BẠN VÀO ĐÂY
+    const COLAB_NOTEBOOK_URL = "https://colab.research.google.com/drive/16RakWFACGTuR2SirtaAnpX38E4QWDnuc";
+
+    function moColab() {
+      // Mở Colab dạng cửa sổ nổi ngay trên màn hình hiện tại để bấm Run
+      window.open(COLAB_NOTEBOOK_URL, "ColabRunner", "width=850,height=650,top=80,left=200");
+    }
+
+    async function kiemTraTrangThai() {
+      const box = document.getElementById('serverStatus');
+      const label = document.getElementById('statusLabel');
+      const btn = document.getElementById('downloadBtn');
+
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        if (data.online) {
+          box.className = "status-box online";
+          label.innerText = "🟢 Colab đã sẵn sàng!";
+          if (!btn.dataset.loading) {
+            btn.disabled = false;
+            btn.innerText = "Lấy dữ liệu & Tải Excel";
+          }
+        } else {
+          box.className = "status-box offline";
+          label.innerText = "🔴 Colab đang tắt (Bấm Khởi động để chạy)";
+          btn.disabled = true;
+          btn.innerText = "Chờ Colab sẵn sàng...";
+        }
+      } catch (e) {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    }
+
+    // Tự động kiểm tra trạng thái Colab mỗi 3 giây
+    kiemTraTrangThai();
+    setInterval(kiemTraTrangThai, 3000);
+
     async function taiDuLieu() {
       const dateStr = document.getElementById('dateInput').value.trim();
       const status = document.getElementById('status');
@@ -30,7 +83,9 @@
       if (!dateStr) return alert("Vui lòng nhập ngày!");
 
       btn.disabled = true;
-      status.innerText = "⏳ Đang lấy dữ liệu nhiều trang từ VSD (vui lòng chờ 10-30 giây)...";
+      btn.dataset.loading = "true";
+      btn.innerText = "⏳ Đang lấy dữ liệu từ VSDC...";
+      status.innerText = "⏳ Đang quét các trang dữ liệu từ vsdc.vn (mất khoảng 10-25 giây)...";
 
       try {
         const res = await fetch(`/api/vsd?date=${encodeURIComponent(dateStr)}`);
@@ -55,7 +110,9 @@
       } catch (err) {
         status.innerText = `❌ Lỗi kết nối: ${err.message}`;
       } finally {
+        delete btn.dataset.loading;
         btn.disabled = false;
+        btn.innerText = "Lấy dữ liệu & Tải Excel";
       }
     }
   </script>
