@@ -2,9 +2,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // ⚠️ THAY TÊN GITHUB & TÊN REPO CỦA BẠN VÀO 2 DÒNG DƯỚI:
-    const GITHUB_OWNER = "trungkienallbackup-vsdctool"; // Sửa thành username GitHub của bạn
-    const GITHUB_REPO = "DownloadRecorDate";    // Sửa thành tên repository của bạn
+    const GITHUB_OWNER = "trungkienallbackup-vsdctool";
+    const GITHUB_REPO = "DownloadRecorDate";
     const WORKFLOW_FILE = "scrape.yml";
 
     // 1. Kích hoạt GitHub Actions khi người dùng bấm nút Tải về
@@ -14,6 +13,15 @@ export default {
         return new Response(JSON.stringify({ error: 'Thiếu tham số ngày' }), { status: 400 });
       }
 
+      // Kiểm tra xem biến GITHUB_TOKEN có tồn tại và có bị dư khoảng trắng không
+      const rawToken = env.GITHUB_TOKEN || "";
+      const token = rawToken.trim();
+      if (!token) {
+        return new Response(JSON.stringify({ 
+          error: 'Cloudflare chưa nhận được biến GITHUB_TOKEN (đang bị rỗng). Hãy kiểm tra mục Variables and Secrets -> Production và bấm Deploy!' 
+        }), { status: 500 });
+      }
+
       const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
       await env.VSD_KV.put(`${requestId}_meta`, JSON.stringify({ status: 'pending' }), { expirationTtl: 3600 });
 
@@ -21,7 +29,7 @@ export default {
       const ghRes = await fetch(ghUrl, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${env.GITHUB_TOKEN}`,
+          'Authorization': `token ${token}`,
           'Accept': 'application/vnd.github+json',
           'User-Agent': 'Cloudflare-Worker-VSD'
         },
@@ -36,7 +44,9 @@ export default {
 
       if (!ghRes.ok) {
         const errText = await ghRes.text();
-        return new Response(JSON.stringify({ error: `Lỗi gọi GitHub API (${ghRes.status}): ${errText}` }), { status: 500 });
+        return new Response(JSON.stringify({ 
+          error: `Lỗi GitHub (${ghRes.status}) [Token đang dùng bắt đầu bằng: "${token.slice(0, 7)}...", dài ${token.length} ký tự]: ${errText}` 
+        }), { status: 500 });
       }
 
       return new Response(JSON.stringify({ request_id: requestId }), {
@@ -51,7 +61,7 @@ export default {
       const status = url.searchParams.get('status');
       const filename = url.searchParams.get('filename') || 'Lich_THQ.xlsx';
 
-      if (token !== env.UPLOAD_TOKEN) {
+      if (token !== (env.UPLOAD_TOKEN || "").trim()) {
         return new Response('Sai token bảo mật', { status: 403 });
       }
 
