@@ -1,0 +1,95 @@
+name: Scrape VSDC Excel
+
+on:
+  workflow_dispatch:
+    inputs:
+      ngay_tai:
+        description: 'Ngày cần tải (DD/MM/YYYY)'
+        required: true
+      request_id:
+        description: 'Mã phiên tải duy nhất'
+        required: true
+
+jobs:
+  scrape-vsdc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cài đặt Python & SeleniumBase
+        run: |
+          pip install -q seleniumbase pandas openpyxl lxml requests
+
+      - name: Cào dữ liệu VSDC & Gửi file Excel về Cloudflare
+        env:
+          NGAY_TAI: ${{ github.event.inputs.ngay_tai }}
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          WORKER_URL: https://downloadrecordate.trungkien-allbackup.workers.dev
+          UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
+        run: |
+          python - << 'EOF'
+          import os, io, time, urllib.parse, requests
+          import pandas as pd
+          from seleniumbase import SB
+
+          date_str = os.environ["NGAY_TAI"].strip()
+          req_id = os.environ["REQUEST_ID"].strip()
+          worker_url = os.environ["WORKER_URL"].strip()
+          token = os.environ["UPLOAD_TOKEN"].strip()
+
+          ks_encoded = urllib.parse.quote(f"|||{date_str}|{date_str}|VI", safe='')
+          base_url = f"https://vsdc.vn/vi/lich-giao-dich?tab=LICH_THQ&date={date_str}&page={{}}&ks={ks_encoded}"
+
+          all_dfs, first_fp, prev_fp = [], None, None
+
+          with SB(uc=True, headless=True) as sb:
+              for page_num in range(1, 51):
+                  sb.uc_open_with_reconnect(base_url.format(page_num), reconnect_time=3)
+                  current_df = None
+                  for _ in range(25):
+                      time.sleep(0.4)
+                      try:
+                          dfs = pd.read_html(sb.get_page_source(), match="Mã CK")
+                          if dfs and not dfs[0].empty:
+                              temp_df = dfs[0]
+                              temp_fp = str(temp_df.iloc[0].values)
+                              if page_num == 1 or temp_fp != prev_fp:
+                                  current_df = temp_df
+                                  break
+                      except Exception:
+                          pass
+
+                  if current_df is None or current_df.empty:
+                      break
+
+                  curr_fp = str(current_df.iloc[0].values)
+                  if page_num == 1:
+                      first_fp = curr_fp
+                  elif curr_fp == first_fp:
+                      break
+
+                  prev_fp = curr_fp
+                  print(f"✅ Trang {page_num}: {len(current_df)} dòng.")
+                  all_dfs.append(current_df)
+
+          if not all_dfs:
+              requests.post(
+                  f"{worker_url}/api/upload",
+                  params={"token": token, "id": req_id, "status": "empty"},
+                  data=f"Không có dữ liệu Lịch THQ cho ngày {date_str}".encode("utf-8")
+              )
+              exit(0)
+
+          final_df = pd.concat(all_dfs, ignore_index=True).drop_duplicates()
+          output = io.BytesIO()
+          with pd.ExcelWriter(output, engine='openpyxl') as writer:
+              final_df.to_excel(writer, index=False)
+          output.seek(0)
+
+          filename = f"Lich_THQ_{date_str.replace('/', '-')}.xlsx"
+          res = requests.post(
+              f"{worker_url}/api/upload",
+              params={"token": token, "id": req_id, "status": "ok", "filename": filename},
+              data=output.getvalue(),
+              headers={"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+          )
+          print(f"📡 Đã gửi file về Cloudflare: {res.status_code} - {res.text}")
+          EOF
