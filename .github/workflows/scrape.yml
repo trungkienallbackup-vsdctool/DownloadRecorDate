@@ -25,7 +25,7 @@ jobs:
         env:
           NGAY_TAI: ${{ github.event.inputs.ngay_tai }}
           REQUEST_ID: ${{ github.event.inputs.request_id }}
-          WORKER_URL: https://downloadrecordate.trungkien-allbackup.workers.dev
+          WORKER_URL: https://downloadrecordate.vsdtool.workers.dev
           UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
         run: |
           xvfb-run -a python - << 'EOF'
