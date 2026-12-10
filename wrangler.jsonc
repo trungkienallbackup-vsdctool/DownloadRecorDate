@@ -1,15 +1,11 @@
-{
-  "name": "downloadrecordate",
-  "main": "src/index.js",
-  "compatibility_date": "2025-12-01",
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
-  },
-  "kv_namespaces": [
-    {
-      "binding": "VSD_KV",
-      "id": "0984e62cf4dc48efa73aeb2ff591dec5"
-    }
-  ]
-}
+name = "downloadrecordate"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "VSD_KV"
+id = "THAY_ID_VSD_KV_CUA_BAN_VAO_DAY"
