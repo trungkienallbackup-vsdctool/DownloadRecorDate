@@ -2,117 +2,97 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>Tải Lịch THQ VSD</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tải Lịch THQ - VSDC</title>
   <style>
-    body { font-family: sans-serif; max-width: 520px; margin: 40px auto; padding: 20px; color: #222; }
-    .status-box { padding: 12px 15px; border-radius: 6px; margin-bottom: 20px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
-    .offline { background: #ffeaea; color: #c0392b; border: 1px solid #f5b7b1; }
-    .online { background: #eafaf1; color: #1e8449; border: 1px solid #a9dfbf; }
-    .btn-colab { background: #2c3e50; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 14px; }
-    .btn-colab:hover { background: #1a252f; }
-    label { font-weight: bold; display: block; margin-top: 15px; }
-    input, button.btn-download { padding: 12px; font-size: 16px; margin-top: 8px; width: 100%; box-sizing: border-box; border-radius: 4px; }
-    input { border: 1px solid #ccc; }
-    button.btn-download { background: #f38020; color: white; border: none; cursor: pointer; font-weight: bold; margin-top: 15px; }
-    button.btn-download:disabled { background: #ccc; cursor: not-allowed; }
-    #status { margin-top: 15px; line-height: 1.5; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 460px; margin: 60px auto; padding: 24px; color: #1e293b; background: #f8fafc; }
+    .card { background: #ffffff; padding: 28px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+    h2 { margin-top: 0; font-size: 20px; color: #0f172a; }
+    label { font-weight: 600; display: block; margin-top: 16px; font-size: 14px; color: #475569; }
+    input[type="date"] { padding: 12px; font-size: 16px; margin-top: 8px; width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; font-family: inherit; }
+    button { padding: 14px; font-size: 16px; margin-top: 20px; width: 100%; border-radius: 8px; background: #f38020; color: white; border: none; cursor: pointer; font-weight: 600; transition: background 0.2s; }
+    button:hover { background: #d96b10; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    #status { margin-top: 18px; padding: 12px; border-radius: 8px; font-size: 14px; line-height: 1.5; display: none; }
+    .info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .success { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
   </style>
 </head>
 <body>
-  <h2>Tải Lịch Thực Hiện Quyền (VSD)</h2>
+  <div class="card">
+    <h2>📥 Tải Lịch Thực Hiện Quyền (VSDC)</h2>
 
-  <!-- Thanh trạng thái Colab & Nút bật cửa sổ Colab -->
-  <div id="serverStatus" class="status-box offline">
-    <span id="statusLabel">🔴 Colab đang tắt</span>
-    <button class="btn-colab" onclick="moColab()">🚀 Khởi động Colab</button>
+    <label for="datePicker">Chọn ngày cần tải:</label>
+    <input type="date" id="datePicker" />
+
+    <button id="btnDownload" onclick="batDauTai()">Tải về file Excel</button>
+    <div id="status"></div>
   </div>
 
-  <label>Nhập ngày (DD/MM/YYYY):</label>
-  <input type="text" id="dateInput" placeholder="VD: 08/12/2026" />
-
-  <button id="downloadBtn" class="btn-download" onclick="taiDuLieu()" disabled>
-    Chờ Colab sẵn sàng...
-  </button>
-  <div id="status"></div>
-
   <script>
-    // DÁN LINK FILE GOOGLE COLAB CỦA BẠN VÀO ĐÂY
-    const COLAB_NOTEBOOK_URL = "https://colab.research.google.com/drive/16RakWFACGTuR2SirtaAnpX38E4QWDnuc";
+    // Mặc định chọn sẵn ngày hôm nay
+    document.getElementById('datePicker').valueAsDate = new Date();
 
-    function moColab() {
-      // Mở Colab dạng cửa sổ nổi ngay trên màn hình hiện tại để bấm Run
-      window.open(COLAB_NOTEBOOK_URL, "ColabRunner", "width=850,height=650,top=80,left=200");
+    function hienThongBao(msg, loai) {
+      const el = document.getElementById('status');
+      el.style.display = 'block';
+      el.className = loai;
+      el.innerHTML = msg;
     }
 
-    async function kiemTraTrangThai() {
-      const box = document.getElementById('serverStatus');
-      const label = document.getElementById('statusLabel');
-      const btn = document.getElementById('downloadBtn');
+    async function batDauTai() {
+      const rawDate = document.getElementById('datePicker').value; // YYYY-MM-DD
+      if (!rawDate) return alert("Vui lòng chọn ngày!");
 
-      try {
-        const res = await fetch('/api/status');
-        const data = await res.json();
+      const [y, m, d] = rawDate.split('-');
+      const dateStr = `${d}/${m}/${y}`; // Đổi sang DD/MM/YYYY
 
-        if (data.online) {
-          box.className = "status-box online";
-          label.innerText = "🟢 Colab đã sẵn sàng!";
-          if (!btn.dataset.loading) {
-            btn.disabled = false;
-            btn.innerText = "Lấy dữ liệu & Tải Excel";
-          }
-        } else {
-          box.className = "status-box offline";
-          label.innerText = "🔴 Colab đang tắt (Bấm Khởi động để chạy)";
-          btn.disabled = true;
-          btn.innerText = "Chờ Colab sẵn sàng...";
-        }
-      } catch (e) {
-        // Bỏ qua lỗi mạng tạm thời
-      }
-    }
-
-    // Tự động kiểm tra trạng thái Colab mỗi 3 giây
-    kiemTraTrangThai();
-    setInterval(kiemTraTrangThai, 3000);
-
-    async function taiDuLieu() {
-      const dateStr = document.getElementById('dateInput').value.trim();
-      const status = document.getElementById('status');
-      const btn = document.getElementById('downloadBtn');
-
-      if (!dateStr) return alert("Vui lòng nhập ngày!");
-
+      const btn = document.getElementById('btnDownload');
       btn.disabled = true;
-      btn.dataset.loading = "true";
-      btn.innerText = "⏳ Đang lấy dữ liệu từ VSDC...";
-      status.innerText = "⏳ Đang quét các trang dữ liệu từ vsdc.vn (mất khoảng 10-25 giây)...";
+      btn.innerText = "⏳ Đang xử lý (khoảng 25-40 giây)...";
+      hienThongBao(`🚀 Đang kích hoạt máy chủ lấy dữ liệu ngày <b>${dateStr}</b> từ vsdc.vn...`, "info");
 
       try {
-        const res = await fetch(`/api/vsd?date=${encodeURIComponent(dateStr)}`);
-        
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          status.innerText = `⚠️ ${err.detail || err.error || "Không tìm thấy dữ liệu cho ngày này."}`;
-          return;
+        // 1. Gửi lệnh kích hoạt GitHub Actions
+        const startRes = await fetch(`/api/start?date=${encodeURIComponent(dateStr)}`);
+        const startData = await startRes.json();
+
+        if (!startRes.ok) {
+          throw new Error(startData.error || "Không thể kích hoạt tiến trình tải.");
         }
 
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Lich_THQ_${dateStr.replace(/\//g, '-')}.xlsx`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
+        const reqId = startData.request_id;
+        hienThongBao(`⚙️ Máy chủ đang quét các trang dữ liệu ngày <b>${dateStr}</b>... Vui lòng giữ nguyên trang này.`, "info");
 
-        status.innerText = `✅ Hoàn tất! File Excel ngày ${dateStr} đã được tải xuống.`;
+        // 2. Tự động kiểm tra kết quả mỗi 3 giây (tối đa 3 phút)
+        for (let i = 0; i < 60; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const checkRes = await fetch(`/api/check?id=${encodeURIComponent(reqId)}`);
+          const checkData = await checkRes.json();
+
+          if (checkData.status === 'ok') {
+            // Kích hoạt tải file thẳng về máy
+            const a = document.createElement('a');
+            a.href = `/api/file?id=${encodeURIComponent(reqId)}`;
+            a.download = checkData.filename || `Lich_THQ_${d}-${m}-${y}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+
+            hienThongBao(`✅ <b>Tải thành công!</b> File <b>${checkData.filename}</b> đã được tải về máy.`, "success");
+            return;
+          } else if (checkData.status === 'empty') {
+            hienThongBao(`⚠️ Không tìm thấy dữ liệu Lịch THQ cho ngày <b>${dateStr}</b>.`, "error");
+            return;
+          }
+        }
+        throw new Error("Quá thời gian chờ phản hồi (3 phút). Vui lòng thử lại.");
       } catch (err) {
-        status.innerText = `❌ Lỗi kết nối: ${err.message}`;
+        hienThongBao(`❌ Lỗi: ${err.message}`, "error");
       } finally {
-        delete btn.dataset.loading;
         btn.disabled = false;
-        btn.innerText = "Lấy dữ liệu & Tải Excel";
+        btn.innerText = "Tải về file Excel";
       }
     }
   </script>
