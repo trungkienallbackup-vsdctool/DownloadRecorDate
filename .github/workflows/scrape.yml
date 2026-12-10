@@ -13,11 +13,13 @@ on:
 jobs:
   scrape-vsdc:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Cài đặt Python, Xvfb & SeleniumBase
+      - name: Cài đặt Google Chrome & Thư viện Python
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
-          pip install -q seleniumbase pandas openpyxl lxml requests
+          wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get update -qq && sudo apt-get install -y -qq ./google-chrome-stable_current_amd64.deb xvfb
+          pip install -q selenium pandas openpyxl lxml requests
 
       - name: Cào dữ liệu VSDC & Gửi file Excel về Cloudflare
         env:
@@ -26,81 +28,84 @@ jobs:
           WORKER_URL: https://downloadrecordate.trungkien-allbackup.workers.dev
           UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
         run: |
-          python - << 'EOF'
+          xvfb-run -a python - << 'EOF'
           import os, io, time, urllib.parse, requests
           from io import StringIO
           import pandas as pd
-          from seleniumbase import SB
+          from selenium import webdriver
 
           date_str = os.environ["NGAY_TAI"].strip()
           req_id = os.environ["REQUEST_ID"].strip()
           worker_url = os.environ["WORKER_URL"].strip()
           token = os.environ["UPLOAD_TOKEN"].strip()
 
-          ks_encoded = urllib.parse.quote(f"|||{date_str}|{date_str}|VI", safe='')
-          base_url = f"https://vsdc.vn/vi/lich-giao-dich?tab=LICH_THQ&date={date_str}&page={{}}&ks={ks_encoded}"
+          def bao_ket_qua(status, body=b"", filename=""):
+              params = {"token": token, "id": req_id, "status": status}
+              if filename:
+                  params["filename"] = filename
+              headers = {"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"} if status == "ok" else {}
+              res = requests.post(f"{worker_url}/api/upload", params=params, data=body, headers=headers)
+              print(f"📡 Phản hồi Cloudflare ({status}): {res.status_code} - {res.text}", flush=True)
 
-          all_dfs, first_fp, prev_fp = [], None, None
+          try:
+              ks_encoded = urllib.parse.quote(f"|||{date_str}|{date_str}|VI", safe='')
+              base_url = f"https://vsdc.vn/vi/lich-giao-dich?tab=LICH_THQ&date={date_str}&page={{}}&ks={ks_encoded}"
 
-          # Bật xvfb=True (màn hình ảo thật) + uc=True để tránh bị VSDC nhận diện headless
-          with SB(uc=True, xvfb=True, locale_code="vi") as sb:
-              for page_num in range(1, 51):
-                  url = base_url.format(page_num)
-                  if page_num == 1:
-                      sb.uc_open_with_reconnect(url, reconnect_time=6)
-                  else:
-                      sb.open(url)
+              options = webdriver.ChromeOptions()
+              options.add_argument('--no-sandbox')
+              options.add_argument('--disable-dev-shm-usage')
+              options.add_argument('--disable-blink-features=AutomationControlled')
+              options.add_argument('--window-size=1920,1080')
+              options.add_argument('--lang=vi-VN')
+              options.page_load_strategy = 'eager'
 
-                  current_df = None
-                  for _ in range(30):
-                      time.sleep(0.5)
-                      try:
-                          html = sb.get_page_source()
-                          dfs = pd.read_html(StringIO(html), match="Mã CK")
-                          if dfs and not dfs[0].empty:
-                              temp_df = dfs[0]
-                              temp_fp = str(temp_df.iloc[0].values)
-                              if page_num == 1 or temp_fp != prev_fp:
-                                  current_df = temp_df
-                                  break
-                      except Exception:
-                          pass
+              driver = webdriver.Chrome(options=options)
+              all_dfs, first_fp, prev_fp = [], None, None
 
-                  if current_df is None or current_df.empty:
+              try:
+                  for page_num in range(1, 51):
+                      driver.get(base_url.format(page_num))
+                      current_df = None
+                      for _ in range(30):
+                          time.sleep(0.4)
+                          try:
+                              dfs = pd.read_html(StringIO(driver.page_source), match="Mã CK")
+                              if dfs and not dfs[0].empty:
+                                  temp_df = dfs[0]
+                                  temp_fp = str(temp_df.iloc[0].values)
+                                  if page_num == 1 or temp_fp != prev_fp:
+                                      current_df = temp_df
+                                      break
+                          except Exception:
+                              pass
+
+                      if current_df is None or current_df.empty:
+                          print(f"⚠️ Dừng ở trang {page_num}. Tiêu đề trang: {driver.title}", flush=True)
+                          break
+
+                      curr_fp = str(current_df.iloc[0].values)
                       if page_num == 1:
-                          print("⚠️ Trang 1 không tải được bảng. Tiêu đề trang:", sb.get_title())
-                      break
+                          first_fp = curr_fp
+                      elif curr_fp == first_fp:
+                          break
 
-                  curr_fp = str(current_df.iloc[0].values)
-                  if page_num == 1:
-                      first_fp = curr_fp
-                  elif curr_fp == first_fp:
-                      break
+                      prev_fp = curr_fp
+                      print(f"✅ Trang {page_num}: {len(current_df)} dòng.", flush=True)
+                      all_dfs.append(current_df)
+              finally:
+                  driver.quit()
 
-                  prev_fp = curr_fp
-                  print(f"✅ Trang {page_num}: {len(current_df)} dòng.")
-                  all_dfs.append(current_df)
+              if not all_dfs:
+                  bao_ket_qua("empty")
+              else:
+                  final_df = pd.concat(all_dfs, ignore_index=True).drop_duplicates()
+                  output = io.BytesIO()
+                  with pd.ExcelWriter(output, engine='openpyxl') as writer:
+                      final_df.to_excel(writer, index=False)
+                  filename = f"Lich_THQ_{date_str.replace('/', '-')}.xlsx"
+                  bao_ket_qua("ok", output.getvalue(), filename)
 
-          if not all_dfs:
-              requests.post(
-                  f"{worker_url}/api/upload",
-                  params={"token": token, "id": req_id, "status": "empty"},
-                  data=f"Không có dữ liệu Lịch THQ cho ngày {date_str}".encode("utf-8")
-              )
-              exit(0)
-
-          final_df = pd.concat(all_dfs, ignore_index=True).drop_duplicates()
-          output = io.BytesIO()
-          with pd.ExcelWriter(output, engine='openpyxl') as writer:
-              final_df.to_excel(writer, index=False)
-          output.seek(0)
-
-          filename = f"Lich_THQ_{date_str.replace('/', '-')}.xlsx"
-          res = requests.post(
-              f"{worker_url}/api/upload",
-              params={"token": token, "id": req_id, "status": "ok", "filename": filename},
-              data=output.getvalue(),
-              headers={"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
-          )
-          print(f"📡 Đã gửi file về Cloudflare: {res.status_code} - {res.text}")
+          except Exception as e:
+              print(f"❌ Lỗi hệ thống: {e}", flush=True)
+              bao_ket_qua("empty")
           EOF
