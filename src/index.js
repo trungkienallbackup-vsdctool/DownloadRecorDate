@@ -2,70 +2,102 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Cổng nhận link từ Colab
-    if (url.pathname === '/api/register') {
-      const token = url.searchParams.get('token');
-      const colabUrl = url.searchParams.get('url');
+    // ⚠️ THAY TÊN GITHUB & TÊN REPO CỦA BẠN VÀO 2 DÒNG DƯỚI:
+    const GITHUB_OWNER = "trungkien-allbackup"; // Sửa thành username GitHub của bạn
+    const GITHUB_REPO = "DownloadRecorDate";    // Sửa thành tên repository của bạn
+    const WORKFLOW_FILE = "scrape.yml";
 
-      if (token !== 'vsd2026_secret') {
-        return new Response('Sai mật khẩu', { status: 403 });
-      }
-      if (colabUrl) {
-        await env.VSD_KV.put('colab_url', colabUrl);
-        return new Response('Đã cập nhật link Colab thành công!');
-      }
-    }
-
-    // 2. Cổng kiểm tra trạng thái Colab (Đang bật hay tắt)
-    if (url.pathname === '/api/status') {
-      const colabUrl = await env.VSD_KV.get('colab_url');
-      if (!colabUrl) {
-        return new Response(JSON.stringify({ online: false }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-      try {
-        const pingRes = await fetch(`${colabUrl}/ping`, { signal: AbortSignal.timeout(3000) });
-        return new Response(JSON.stringify({ online: pingRes.ok }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      } catch {
-        return new Response(JSON.stringify({ online: false }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-    }
-
-    // 3. Cổng tải file Excel
-    if (url.pathname === '/api/vsd') {
-      const date = url.searchParams.get('date');
-      if (!date) {
+    // 1. Kích hoạt GitHub Actions khi người dùng bấm nút Tải về
+    if (url.pathname === '/api/start') {
+      const dateStr = url.searchParams.get('date');
+      if (!dateStr) {
         return new Response(JSON.stringify({ error: 'Thiếu tham số ngày' }), { status: 400 });
       }
 
-      const colabUrl = await env.VSD_KV.get('colab_url');
-      if (!colabUrl) {
-        return new Response(JSON.stringify({ error: 'Colab chưa được khởi động.' }), { status: 503 });
-      }
+      const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      await env.VSD_KV.put(`${requestId}_meta`, JSON.stringify({ status: 'pending' }), { expirationTtl: 3600 });
 
-      try {
-        const target = `${colabUrl}/download?date=${encodeURIComponent(date)}`;
-        const colabRes = await fetch(target);
-
-        if (!colabRes.ok) {
-          const errText = await colabRes.text();
-          return new Response(errText, { status: colabRes.status });
-        }
-
-        return new Response(colabRes.body, {
-          headers: {
-            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition': colabRes.headers.get('Content-Disposition') || `attachment; filename="Lich_THQ.xlsx"`
+      const ghUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+      const ghRes = await fetch(ghUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${env.GITHUB_TOKEN}`,
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'Cloudflare-Worker-VSD'
+        },
+        body: JSON.stringify({
+          ref: 'main',
+          inputs: {
+            ngay_tai: dateStr,
+            request_id: requestId
           }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: 'Mất kết nối tới Colab.' }), { status: 502 });
+        })
+      });
+
+      if (!ghRes.ok) {
+        const errText = await ghRes.text();
+        return new Response(JSON.stringify({ error: `Lỗi gọi GitHub API (${ghRes.status}): ${errText}` }), { status: 500 });
       }
+
+      return new Response(JSON.stringify({ request_id: requestId }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    // 2. Cổng nhận file Excel từ GitHub Actions gửi về
+    if (url.pathname === '/api/upload' && request.method === 'POST') {
+      const token = url.searchParams.get('token');
+      const reqId = url.searchParams.get('id');
+      const status = url.searchParams.get('status');
+      const filename = url.searchParams.get('filename') || 'Lich_THQ.xlsx';
+
+      if (token !== env.UPLOAD_TOKEN) {
+        return new Response('Sai token bảo mật', { status: 403 });
+      }
+
+      if (status === 'empty') {
+        await env.VSD_KV.put(`${reqId}_meta`, JSON.stringify({ status: 'empty' }), { expirationTtl: 3600 });
+        return new Response('Đã ghi nhận không có dữ liệu');
+      }
+
+      const fileBuffer = await request.arrayBuffer();
+      await env.VSD_KV.put(`${reqId}_file`, fileBuffer, { expirationTtl: 3600 });
+      await env.VSD_KV.put(`${reqId}_meta`, JSON.stringify({ status: 'ok', filename }), { expirationTtl: 3600 });
+
+      return new Response('Đã nhận file Excel thành công!');
+    }
+
+    // 3. Cổng kiểm tra tiến độ của trình duyệt
+    if (url.pathname === '/api/check') {
+      const reqId = url.searchParams.get('id');
+      const metaRaw = await env.VSD_KV.get(`${reqId}_meta`);
+      if (!metaRaw) {
+        return new Response(JSON.stringify({ status: 'pending' }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(metaRaw, {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    // 4. Cổng tải file Excel về máy người dùng
+    if (url.pathname === '/api/file') {
+      const reqId = url.searchParams.get('id');
+      const metaRaw = await env.VSD_KV.get(`${reqId}_meta`);
+      const fileData = await env.VSD_KV.get(`${reqId}_file`, { type: 'arrayBuffer' });
+
+      if (!metaRaw || !fileData) {
+        return new Response('File đã hết hạn hoặc không tồn tại', { status: 404 });
+      }
+
+      const meta = JSON.parse(metaRaw);
+      return new Response(fileData, {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${meta.filename}"`
+        }
+      });
     }
 
     return env.ASSETS.fetch(request);
