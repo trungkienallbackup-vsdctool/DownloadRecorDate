@@ -66,8 +66,8 @@
         hienThongBao(`⚙️ Máy chủ đang quét các trang dữ liệu ngày <b>${dateStr}</b>... Vui lòng giữ nguyên trang này.`, "info");
 
         // 2. Tự động kiểm tra kết quả mỗi 3 giây (tối đa 3 phút)
-        for (let i = 0; i < 100; i++) {
-          await new Promise(r => setTimeout(r, 3900));
+        for (let i = 0; i < 80; i++) {
+          await new Promise(r => setTimeout(r, 3000));
           const checkRes = await fetch(`/api/check?id=${encodeURIComponent(reqId)}`);
           const checkData = await checkRes.json();
 
