@@ -3,7 +3,7 @@ export default {
     const url = new URL(request.url);
 
     // ⚠️ THAY TÊN GITHUB & TÊN REPO CỦA BẠN VÀO 2 DÒNG DƯỚI:
-    const GITHUB_OWNER = "trungkien-allbackup"; // Sửa thành username GitHub của bạn
+    const GITHUB_OWNER = "trungkienallbackup-vsdctool"; // Sửa thành username GitHub của bạn
     const GITHUB_REPO = "DownloadRecorDate";    // Sửa thành tên repository của bạn
     const WORKFLOW_FILE = "scrape.yml";
 
