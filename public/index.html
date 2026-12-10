@@ -50,7 +50,7 @@
 
       const btn = document.getElementById('btnDownload');
       btn.disabled = true;
-      btn.innerText = "⏳ Đang xử lý (khoảng 1 phút 30 giây sẽ tải xong)...";
+      btn.innerText = "⏳ Đang xử lý (khoảng 1 phút 30 giây nhé)...";
       hienThongBao(`🚀 Đang kích hoạt máy chủ lấy dữ liệu ngày <b>${dateStr}</b> từ vsdc.vn...`, "info");
 
       try {
@@ -66,8 +66,8 @@
         hienThongBao(`⚙️ Máy chủ đang quét các trang dữ liệu ngày <b>${dateStr}</b>... Vui lòng giữ nguyên trang này.`, "info");
 
         // 2. Tự động kiểm tra kết quả mỗi 3 giây (tối đa 3 phút)
-        for (let i = 0; i < 60; i++) {
-          await new Promise(r => setTimeout(r, 3000));
+        for (let i = 0; i < 100; i++) {
+          await new Promise(r => setTimeout(r, 3900));
           const checkRes = await fetch(`/api/check?id=${encodeURIComponent(reqId)}`);
           const checkData = await checkRes.json();
 
