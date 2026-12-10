@@ -14,8 +14,9 @@ jobs:
   scrape-vsdc:
     runs-on: ubuntu-latest
     steps:
-      - name: Cài đặt Python & SeleniumBase
+      - name: Cài đặt Python, Xvfb & SeleniumBase
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
           pip install -q seleniumbase pandas openpyxl lxml requests
 
       - name: Cào dữ liệu VSDC & Gửi file Excel về Cloudflare
@@ -27,6 +28,7 @@ jobs:
         run: |
           python - << 'EOF'
           import os, io, time, urllib.parse, requests
+          from io import StringIO
           import pandas as pd
           from seleniumbase import SB
 
@@ -40,14 +42,21 @@ jobs:
 
           all_dfs, first_fp, prev_fp = [], None, None
 
-          with SB(uc=True, headless=True) as sb:
+          # Bật xvfb=True (màn hình ảo thật) + uc=True để tránh bị VSDC nhận diện headless
+          with SB(uc=True, xvfb=True, locale_code="vi") as sb:
               for page_num in range(1, 51):
-                  sb.uc_open_with_reconnect(base_url.format(page_num), reconnect_time=3)
+                  url = base_url.format(page_num)
+                  if page_num == 1:
+                      sb.uc_open_with_reconnect(url, reconnect_time=6)
+                  else:
+                      sb.open(url)
+
                   current_df = None
-                  for _ in range(25):
-                      time.sleep(0.4)
+                  for _ in range(30):
+                      time.sleep(0.5)
                       try:
-                          dfs = pd.read_html(sb.get_page_source(), match="Mã CK")
+                          html = sb.get_page_source()
+                          dfs = pd.read_html(StringIO(html), match="Mã CK")
                           if dfs and not dfs[0].empty:
                               temp_df = dfs[0]
                               temp_fp = str(temp_df.iloc[0].values)
@@ -58,6 +67,8 @@ jobs:
                           pass
 
                   if current_df is None or current_df.empty:
+                      if page_num == 1:
+                          print("⚠️ Trang 1 không tải được bảng. Tiêu đề trang:", sb.get_title())
                       break
 
                   curr_fp = str(current_df.iloc[0].values)
