@@ -13,7 +13,7 @@ on:
 jobs:
   scrape-vsdc:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Cài đặt Google Chrome & Thư viện Python
         run: |
@@ -48,10 +48,15 @@ jobs:
               print(f"📡 Phản hồi Cloudflare ({status}): {res.status_code} - {res.text}", flush=True)
 
           def tai_mot_trang(driver, url, page_num, prev_fp):
-              for attempt in range(2):  # Thử tối đa 2 lần nếu mạng lag
+              for attempt in range(3):  # Thử tối đa 2 lần nếu mạng lag
                   driver.get(url)
-                  for _ in range(60):   # Chờ tối đa 30 giây (60 * 0.5s)
+                  for step in range(100):   # Chờ tối đa 50 giây (100 * 0.5s)
                       time.sleep(0.5)
+                      if step % 10 == 4:
+                          try:
+                              driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+                          except Exception:
+                              pass
                       try:
                           dfs = pd.read_html(StringIO(driver.page_source), match="Mã CK")
                           if dfs and not dfs[0].empty:
