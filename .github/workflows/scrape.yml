@@ -13,7 +13,7 @@ on:
 jobs:
   scrape-vsdc:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Cài đặt Google Chrome & Thư viện Python
         run: |
@@ -47,6 +47,23 @@ jobs:
               res = requests.post(f"{worker_url}/api/upload", params=params, data=body, headers=headers)
               print(f"📡 Phản hồi Cloudflare ({status}): {res.status_code} - {res.text}", flush=True)
 
+          def tai_mot_trang(driver, url, page_num, prev_fp):
+              for attempt in range(2):  # Thử tối đa 2 lần nếu mạng lag
+                  driver.get(url)
+                  for _ in range(60):   # Chờ tối đa 30 giây (60 * 0.5s)
+                      time.sleep(0.5)
+                      try:
+                          dfs = pd.read_html(StringIO(driver.page_source), match="Mã CK")
+                          if dfs and not dfs[0].empty:
+                              temp_df = dfs[0]
+                              temp_fp = str(temp_df.iloc[0].values)
+                              if page_num == 1 or temp_fp != prev_fp:
+                                  return temp_df
+                      except Exception:
+                          pass
+                  print(f"⏳ Trang {page_num} tải chậm (lần {attempt + 1}), đang thử tải lại...", flush=True)
+              return None
+
           try:
               ks_encoded = urllib.parse.quote(f"|||{date_str}|{date_str}|VI", safe='')
               base_url = f"https://vsdc.vn/vi/lich-giao-dich?tab=LICH_THQ&date={date_str}&page={{}}&ks={ks_encoded}"
@@ -64,34 +81,24 @@ jobs:
 
               try:
                   for page_num in range(1, 51):
-                      driver.get(base_url.format(page_num))
-                      current_df = None
-                      for _ in range(30):
-                          time.sleep(0.4)
-                          try:
-                              dfs = pd.read_html(StringIO(driver.page_source), match="Mã CK")
-                              if dfs and not dfs[0].empty:
-                                  temp_df = dfs[0]
-                                  temp_fp = str(temp_df.iloc[0].values)
-                                  if page_num == 1 or temp_fp != prev_fp:
-                                      current_df = temp_df
-                                      break
-                          except Exception:
-                              pass
+                      url = base_url.format(page_num)
+                      current_df = tai_mot_trang(driver, url, page_num, prev_fp)
 
                       if current_df is None or current_df.empty:
-                          print(f"⚠️ Dừng ở trang {page_num}. Tiêu đề trang: {driver.title}", flush=True)
+                          print(f"🏁 Kết thúc ở trang {page_num} (không còn dữ liệu mới).", flush=True)
                           break
 
                       curr_fp = str(current_df.iloc[0].values)
                       if page_num == 1:
                           first_fp = curr_fp
                       elif curr_fp == first_fp:
+                          print(f"🏁 Trang {page_num} lặp lại trang 1, dừng cào.", flush=True)
                           break
 
                       prev_fp = curr_fp
                       print(f"✅ Trang {page_num}: {len(current_df)} dòng.", flush=True)
                       all_dfs.append(current_df)
+                      time.sleep(0.8)  # Nghỉ nhẹ giữa các trang để VSDC không giới hạn tốc độ
               finally:
                   driver.quit()
 
@@ -99,6 +106,7 @@ jobs:
                   bao_ket_qua("empty")
               else:
                   final_df = pd.concat(all_dfs, ignore_index=True).drop_duplicates()
+                  print(f"📊 Tổng cộng sau khi gộp & lọc trùng: {len(final_df)} bản ghi.", flush=True)
                   output = io.BytesIO()
                   with pd.ExcelWriter(output, engine='openpyxl') as writer:
                       final_df.to_excel(writer, index=False)
