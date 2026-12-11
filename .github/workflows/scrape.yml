@@ -48,7 +48,7 @@ jobs:
               print(f"📡 Phản hồi Cloudflare ({status}): {res.status_code} - {res.text}", flush=True)
 
           def tai_mot_trang(driver, url, page_num, prev_fp):
-              for attempt in range(3):  # Thử tối đa 3 lần nếu mạng lag
+              for attempt in range(2):  # Thử tối đa 2 lần nếu mạng lag
                   driver.get(url)
                   for step in range(78):   # Chờ tối đa 39 giây (78 * 0.5s)
                       time.sleep(0.5)
